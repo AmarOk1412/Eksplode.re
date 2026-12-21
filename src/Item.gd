@@ -43,17 +43,17 @@ var type = -1
 func set_type(new_type):
 	type = new_type
 	if type == 0:
-		$Sprite.set_texture(bluegloveTexture)
+		$Sprite2D.set_texture(bluegloveTexture)
 	elif type == 1:
-		$Sprite.set_texture(flameTexture)
+		$Sprite2D.set_texture(flameTexture)
 	elif type == 2:
-		$Sprite.set_texture(moreBombTexture)
+		$Sprite2D.set_texture(moreBombTexture)
 	elif type == 3:
-		$Sprite.set_texture(redgloveTexture)
+		$Sprite2D.set_texture(redgloveTexture)
 	elif type == 4:
-		$Sprite.set_texture(speedTexture)
+		$Sprite2D.set_texture(speedTexture)
 	elif type == 5:
-		$Sprite.set_texture(malusTexture)
+		$Sprite2D.set_texture(malusTexture)
 
 func explode():
 	queue_free()
@@ -69,7 +69,7 @@ func on_player_entered(body):
 		elif type == 2:
 			body.bombs += 1
 		elif type == 3:
-			if body.get_network_master() == get_tree().get_network_unique_id() and OS.get_name() == "Android":
+			if body.get_multiplayer_authority() == multiplayer.get_unique_id() and OS.get_name() == "Android":
 				get_tree().get_root().get_node("Game").get_node("PushButton").show()
 			body.pushBombs = true
 		elif type == 4:

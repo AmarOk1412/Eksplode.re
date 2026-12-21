@@ -1,7 +1,7 @@
 [gd_scene load_steps=4 format=2]
 
 [ext_resource path="res://src/Item.gd" type="Script" id=1]
-[ext_resource path="res://Media/Sprites/Items/malus.png" type="Texture" id=2]
+[ext_resource path="res://Media/Sprites/Items/malus.png" type="Texture2D" id=2]
 
 [sub_resource type="RectangleShape2D" id=1]
 extents = Vector2( 42.0214, 38.7371 )
@@ -18,7 +18,7 @@ position = Vector2( 0, -0.663452 )
 z_index = 2
 shape = SubResource( 1 )
 
-[node name="Sprite" type="Sprite" parent="."]
+[node name="Sprite2D" type="Sprite2D" parent="."]
 position = Vector2( -1.99025, -3.05176e-05 )
 scale = Vector2( 0.699026, 0.699025 )
 texture = ExtResource( 2 )

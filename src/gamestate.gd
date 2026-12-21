@@ -30,7 +30,7 @@
 
 extends Node
 const prefs = preload("res://src/Utils/constant.gd")
-onready var mainScript = load("res://src/Game.gd")
+@onready var mainScript = load("res://src/Game.gd")
 # Default game port. Can be any number between 1024 and 49151.
 const DEFAULT_PORT = 14121
 
@@ -39,7 +39,7 @@ const MAX_PEERS = 4
 
 # Names for remote players in id:name format.
 var players = {}
-var in_lobby = 0
+var lobby_count = 0
 var host_master = false
 
 # Signals
@@ -69,17 +69,19 @@ func _connected_ok():
 	emit_signal("connection_succeeded")
 
 func _connected_fail():
-	get_tree().set_network_peer(null) # Remove peer
+	multiplayer.set_multiplayer_peer(null) # Remove peer
 	emit_signal("connection_failed")
 
 func _server_disconnected():
 	emit_signal("game_error", "Server disconnected")
 
-remote func register_player(new_players):
-	var id = get_tree().get_rpc_sender_id()
+@rpc("any_peer", "reliable") func register_player(new_players):
+	var id = multiplayer.get_remote_sender_id()
 	print("New player connected: " + str(id))
+	if not new_players.has(id):
+		return
 	players[id] = new_players[id]
-	self.in_lobby += 1
+	self.lobby_count += 1
 	emit_signal("player_list_changed")
 
 func unregister_player(id):
@@ -88,33 +90,37 @@ func unregister_player(id):
 	emit_signal("player_list_changed")
 
 func reset():
-	self.timerFinish = Timer.new()
+	timerFinish.stop()
 	self.finishBox = 0
-	self.timerEnd = Timer.new()
+	timerEnd.stop()
 	self.currentWorld = null
 	self.players = {}
-	self.in_lobby = 0
+	self.lobby_count = 0
 
 func host_game(new_player_name):
 	host_master = true
 	self.reset()
-	var host = NetworkedMultiplayerENet.new()
-	host.create_server(DEFAULT_PORT, MAX_PEERS)
-	get_tree().set_network_peer(host)
-	players[get_tree().get_network_unique_id()] = [new_player_name, ""]
+	var host = ENetMultiplayerPeer.new()
+	if host.create_server(DEFAULT_PORT, MAX_PEERS) != OK:
+		game_error.emit("Could not host a game on this port.")
+		return
+	multiplayer.set_multiplayer_peer(host)
+	players[multiplayer.get_unique_id()] = [new_player_name, ""]
 	get_tree().get_root().get_node("Lobby").get_node("RoomLobby").get_node("Start").show()
-	self.in_lobby = 1
+	self.lobby_count = 1
 
 func join_game(new_player_name, domain, port=DEFAULT_PORT):
 	host_master = false
 	self.reset()
-	var client = NetworkedMultiplayerENet.new()
-	client.create_client(domain, port)
-	get_tree().set_network_peer(client)
-	players[get_tree().get_network_unique_id()] =  [new_player_name, ""]
+	var client = ENetMultiplayerPeer.new()
+	if client.create_client(domain, port) != OK:
+		connection_failed.emit()
+		return
+	multiplayer.set_multiplayer_peer(client)
+	players[multiplayer.get_unique_id()] =  [new_player_name, ""]
 
 func begin_game():
-	assert(get_tree().is_network_server())
+	assert(multiplayer.is_server())
 	var player_data = {}
 	var idx = 0
 	for p in players:
@@ -158,22 +164,22 @@ func begin_game():
 				])
 
 	var track = randi()%2 + 1
-	for p in players:
+	for p in multiplayer.get_peers():
 		rpc_id(p, "pre_start_game", player_data, boxes, track)
 	pre_start_game(player_data, boxes, track)
 
-remote func spawn_final_box(boxPos):
+@rpc("authority", "reliable") func spawn_final_box(boxPos):
 	if not self.currentWorld:
 		return
 	var root = get_tree().get_root()
 	var tileMap = root.get_node("Game").get_node("Map")
-	var boxTile = tileMap.world_to_map(boxPos)
+	var boxTile = Vector2(tileMap.local_to_map(boxPos))
 	for player in get_tree().get_nodes_in_group("Player"):
-		var playerPos = tileMap.world_to_map(player.get_position())
-		if playerPos == boxTile && is_network_master():
-			master_explode_player(player.get_network_master())
+		var playerPos = Vector2(tileMap.local_to_map(player.get_position()))
+		if playerPos == boxTile && is_multiplayer_authority():
+			master_explode_player(player.get_multiplayer_authority())
 	for box in get_tree().get_nodes_in_group("Box"):
-		var mapBoxPos = tileMap.world_to_map(box.get_position() + Vector2(prefs.CELL_SIZE/2, prefs.CELL_SIZE))
+		var mapBoxPos = tileMap.local_to_map(box.get_position() + Vector2(prefs.CELL_SIZE/2, prefs.CELL_SIZE))
 		if mapBoxPos == boxTile + Vector2(1, 2):
 			box.queue_free()
 	var pos = boxPos + Vector2(prefs.CELL_SIZE/2, prefs.CELL_SIZE)
@@ -183,32 +189,32 @@ remote func spawn_final_box(boxPos):
 		])
 
 func master_explode_player(master_id):
-	for p in players:
+	for p in multiplayer.get_peers():
 		rpc_id(p, "explode_player", master_id)
 	self.explode_player(master_id)
 
 func master_explode_box(pos):
-	for p in players:
+	for p in multiplayer.get_peers():
 		rpc_id(p, "explode_box", pos)
 	self.explode_box(pos)
 	
 func master_explode_item(pos):
-	for p in players:
+	for p in multiplayer.get_peers():
 		rpc_id(p, "explode_item", pos)
 	self.explode_item(pos)
 
-remote func explode_player(master_id):
+@rpc("authority", "reliable") func explode_player(master_id):
 	for player in get_tree().get_nodes_in_group("Player"):
-		if master_id == player.get_network_master():
+		if master_id == player.get_multiplayer_authority():
 			player.explode()
 
-remote func explode_box(position):
+@rpc("authority", "reliable") func explode_box(position):
 	for box in get_tree().get_nodes_in_group("Box"):
 		if position == box.position:
 			box.explode()
 			break
 
-remote func explode_item(position):
+@rpc("authority", "reliable") func explode_item(position):
 	for item in get_tree().get_nodes_in_group("Item"):
 		if position == item.position:
 			item.explode()
@@ -238,41 +244,39 @@ func spawn_end_box():
 		elif endAnim == 3:
 			# From bottom to top
 			boxPos = Vector2((prefs.END_X - 1 - self.finishBox%width)*prefs.CELL_SIZE, (prefs.END_Y - 1 - self.finishBox/width)*prefs.CELL_SIZE)
-		for p in players:
+		for p in multiplayer.get_peers():
 			rpc_id(p, "spawn_final_box", boxPos)
 		self.spawn_final_box(boxPos)
 	self.finishBox += 1
 
 func start_end():
-	if not is_network_master():
+	if not is_multiplayer_authority():
 		return
 	finishBox = 0
 	endAnim = randi()%4
 	var duration = 1.0/(float((prefs.END_X - prefs.START_X)*(prefs.END_Y - prefs.START_Y))/float(prefs.END_ANIM))
-	self.timerEnd.connect("timeout", self, "spawn_end_box")
-	add_child(self.timerEnd)
 	self.timerEnd.start(duration)
 
 func close_current_game():
-	var current_game = get_tree().get_root().get_node("Game")
+	var current_game = get_tree().root.get_node_or_null("Game")
 	if current_game:
 		current_game._on_LeaveButton_pressed()
 
 func check_winner():
-	if get_tree().get_root().get_node("Game"):
+	if get_tree().root.has_node("Game"):
 		self.currentWorld.check_winner()
 	else:
 		self.timerFinish.stop()
 		self.timerEnd.stop()
 
-sync func in_lobby(id):
-	self.in_lobby += 1
-	if self.in_lobby == len(self.players) && host_master:
+@rpc("any_peer", "call_local", "reliable") func in_lobby(id):
+	self.lobby_count += 1
+	if self.lobby_count == len(self.players) && host_master:
 		get_tree().get_root().get_node("Lobby").get_node("RoomLobby").get_node("Start").show()
 
-remote func pre_start_game(player_data, boxes, track):
+@rpc("authority", "reliable") func pre_start_game(player_data, boxes, track):
 	# Change scene.
-	self.currentWorld = load("res://src/Game.tscn").instance()
+	self.currentWorld = load("res://src/Game.tscn").instantiate()
 	self.currentWorld.set_script(mainScript)
 	# Spawn players
 	for data in player_data:
@@ -284,33 +288,39 @@ remote func pre_start_game(player_data, boxes, track):
 	get_tree().get_root().add_child(self.currentWorld)
 	get_tree().get_root().get_node("Lobby").show_game()
 
-	self.timerFinish.connect("timeout", self, "check_winner")
-	add_child(self.timerFinish)
 	self.timerFinish.start(0.5)
-	self.in_lobby = 0
+	self.lobby_count = 0
 	self.currentWorld.start_track(track)
 
 func lobby_shown():
-	rpc("in_lobby", get_tree().get_network_unique_id())
+	timerFinish.stop()
+	timerEnd.stop()
+	if not multiplayer.has_multiplayer_peer() or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
+	rpc("in_lobby", multiplayer.get_unique_id())
 
-remote func spawn_item(position, type):
+@rpc("authority", "reliable") func spawn_item(position, type):
 	var root = get_tree().get_root()
 	var tileMap = root.get_node("Game").get_node("Map")
 	if not tileMap:
 		return
-	var tilePos = tileMap.world_to_map(position)
+	var tilePos = Vector2(tileMap.local_to_map(position))
 	var final_pos = (tilePos * prefs.CELL_SIZE) + Vector2(prefs.CELL_SIZE/2, -prefs.CELL_SIZE/2)
 	self.currentWorld.spawn_item(final_pos, type)
 
 func new_item(position):
 	var type = randi()%6
-	for p in players:
+	for p in multiplayer.get_peers():
 		rpc_id(p, "spawn_item", position, type)
 	spawn_item(position, type)
 
 func _ready():
-	get_tree().connect("network_peer_connected", self, "_player_connected")
-	get_tree().connect("network_peer_disconnected", self,"_player_disconnected")
-	get_tree().connect("connected_to_server", self, "_connected_ok")
-	get_tree().connect("connection_failed", self, "_connected_fail")
-	get_tree().connect("server_disconnected", self, "_server_disconnected")
+	add_child(timerFinish)
+	timerFinish.timeout.connect(check_winner)
+	add_child(timerEnd)
+	timerEnd.timeout.connect(spawn_end_box)
+	multiplayer.connect("peer_connected", Callable(self, "_player_connected"))
+	multiplayer.connect("peer_disconnected", Callable(self, "_player_disconnected"))
+	multiplayer.connect("connected_to_server", Callable(self, "_connected_ok"))
+	multiplayer.connect("connection_failed", Callable(self, "_connected_fail"))
+	multiplayer.connect("server_disconnected", Callable(self, "_server_disconnected"))

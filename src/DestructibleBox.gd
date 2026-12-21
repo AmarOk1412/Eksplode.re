@@ -37,7 +37,7 @@ func _ready():
 	pass # Replace with function body.
 
 func explode():
-	if is_network_master() and randi()%4+1 == 2:
+	if is_multiplayer_authority() and randi()%4+1 == 2:
 		gamestate.new_item(self.position)
 
 	queue_free()

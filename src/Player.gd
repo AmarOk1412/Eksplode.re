@@ -28,10 +28,10 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-extends KinematicBody2D
-onready var bombPacked = preload("res://src/Bomb.tscn")
-onready var bombScript = preload("res://src/Bomb.gd")
-onready var anim = get_node("AnimationPlayer")
+extends CharacterBody2D
+@onready var bombPacked = preload("res://src/Bomb.tscn")
+@onready var bombScript = preload("res://src/Bomb.gd")
+@onready var anim = get_node("AnimationPlayer")
 const prefs = preload("res://src/Utils/constant.gd")
 
 # Player movement speed
@@ -45,11 +45,16 @@ var exploded = false
 var finished = false
 
 # Network
-puppet var puppet_pos = Vector2()
-puppet var puppet_motion = Vector2()
+var puppet_pos = Vector2()
+var puppet_motion = Vector2()
+
+@rpc("authority", "unreliable_ordered")
+func sync_motion(pos: Vector2, motion: Vector2):
+	puppet_pos = pos
+	puppet_motion = motion
 
 # Effects
-var timerEffect = Timer.new()
+@onready var timerEffect := Timer.new()
 enum Effect {
 	None,
 	Slow,
@@ -77,7 +82,7 @@ func _physics_process(delta):
 	var direction: Vector2
 	var motion: Vector2
 
-	if is_network_master():
+	if is_multiplayer_authority():
 		if currentEffect == Effect.Inverted:
 			if self.timerDetection and not self.timerDetection.is_stopped():
 				direction = -1 * self.lastSwipe
@@ -94,7 +99,7 @@ func _physics_process(delta):
 			anim.flip_h = Input.is_action_pressed("ui_left") || lastDir == Direction.Left
 
 		if currentEffect == Effect.Flu:
-			rpc("drop", get_tree().get_network_unique_id())
+			rpc("drop", multiplayer.get_unique_id())
 		# If input is digital, normalize it for diagonal movement
 		if abs(direction.x) == 1 and abs(direction.y) == 1:
 			direction = direction.normalized()
@@ -106,8 +111,7 @@ func _physics_process(delta):
 		elif currentEffect == Effect.Fast:
 			playerSpeed = speed * 10
 		motion = direction * playerSpeed
-		rset("puppet_motion", motion)
-		rset("puppet_pos", position)
+		sync_motion.rpc(position, motion)
 	else:
 		position = puppet_pos
 		motion = puppet_motion
@@ -133,7 +137,7 @@ func _physics_process(delta):
 
 	var movement = motion * delta
 	move_and_collide(movement)
-	if not is_network_master():
+	if not is_multiplayer_authority():
 		puppet_pos = position # To avoid jitter
 
 func push():
@@ -151,9 +155,9 @@ func push():
 	var checkPos = self.position + offsetVec
 	var root = get_tree().get_root()
 	var tileMap = root.get_node("Game").get_node("Map")
-	var tilePos = tileMap.world_to_map(checkPos)
+	var tilePos = Vector2(tileMap.local_to_map(checkPos))
 	for bomb in get_tree().get_nodes_in_group("Bomb"):
-		var bombPos = tileMap.world_to_map(bomb.get_position())
+		var bombPos = Vector2(tileMap.local_to_map(bomb.get_position()))
 		if tilePos == bombPos:
 			bomb.push(offsetVec*2)
 			break
@@ -167,6 +171,7 @@ var timerDetection = null
 func set_swipe(direction):
 	if not self.timerDetection:
 		self.timerDetection = Timer.new()
+		add_child(self.timerDetection)
 	if self.timerDetection.is_stopped():
 		self.timerDetection.start()
 	print(direction)
@@ -183,7 +188,7 @@ func end_detection():
 func _input(ev):
 	if self.finished:
 		return
-	if is_network_master():
+	if is_multiplayer_authority():
 		if ev is InputEventScreenDrag:
 			set_swipe(ev.relative)
 		elif ev is InputEventScreenTouch:
@@ -191,24 +196,24 @@ func _input(ev):
 				end_detection()
 		else:
 			if Input.is_action_just_pressed("ui_accept"):
-				rpc("drop", get_tree().get_network_unique_id())
+				rpc("drop", multiplayer.get_unique_id())
 			if Input.is_action_just_pressed("ui_second_action"):
 				push()
 
-sync func drop(id):
-	if get_network_master() != id:
+@rpc("authority", "call_local", "reliable") func drop(id):
+	if get_multiplayer_authority() != id:
 		return
 	if self.bombs <= 0 or self.finished:
 		return
 	var root = get_tree().get_root()
 	var tileMap = root.get_node("Game").get_node("Map")
-	var tilePos = tileMap.world_to_map(self.position)
+	var tilePos = Vector2(tileMap.local_to_map(self.position))
 	for bomb in get_tree().get_nodes_in_group("Bomb"):
-		var bombPos = tileMap.world_to_map(bomb.position)
+		var bombPos = Vector2(tileMap.local_to_map(bomb.position))
 		if tilePos == bombPos:
 			return
 	bombs -= 1
-	var bomb = bombPacked.instance()
+	var bomb = bombPacked.instantiate()
 	bomb.set_script(bombScript)
 	bomb.add_to_group("Destroyable")
 	bomb.add_to_group("Bomb")
@@ -222,12 +227,17 @@ sync func drop(id):
 	tileMap.add_child(bomb)
 
 func _ready():
+	add_child(timerEffect)
+	timerEffect.one_shot = true
+	timerEffect.timeout.connect(removeEffect)
 	anim.play(type + "Base")
 
 func explode():
+	if exploded:
+		return
 	exploded = true
 	anim.play("Blew")
-	anim.connect("animation_finished", self, "queue_free")
+	anim.animation_finished.connect(queue_free, CONNECT_ONE_SHOT)
 
 func removeEffect():
 	currentEffect = Effect.None
@@ -251,17 +261,15 @@ func affect():
 	timerEffect.stop()
 	# Note: random effect and avoid None
 	currentEffect = Effect.values()[randi()%(Effect.size() - 1) + 1]
-	timerEffect.connect("timeout", self, "removeEffect")
-	add_child(timerEffect)
 	timerEffect.start(EFFECT_DURATION)
 
 func announce_push():
 	if self.finished:
 		return
-	if is_network_master():
+	if is_multiplayer_authority():
 		push()
 
 func announce_drop():
 	if self.finished:
 		return
-	rpc("drop", get_tree().get_network_unique_id())
+	rpc("drop", multiplayer.get_unique_id())

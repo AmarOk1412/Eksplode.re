@@ -1,10 +1,10 @@
 [gd_scene load_steps=9 format=2]
 
 [ext_resource path="res://src/Bomb.gd" type="Script" id=1]
-[ext_resource path="res://Media/Animations/Bomb/bomb1.png" type="Texture" id=2]
-[ext_resource path="res://Media/Animations/Bomb/bomb2.png" type="Texture" id=3]
-[ext_resource path="res://Media/Animations/Bomb/bomb3.png" type="Texture" id=4]
-[ext_resource path="res://Media/Animations/Bomb/bomb.png" type="Texture" id=5]
+[ext_resource path="res://Media/Animations/Bomb/bomb1.png" type="Texture2D" id=2]
+[ext_resource path="res://Media/Animations/Bomb/bomb2.png" type="Texture2D" id=3]
+[ext_resource path="res://Media/Animations/Bomb/bomb3.png" type="Texture2D" id=4]
+[ext_resource path="res://Media/Animations/Bomb/bomb.png" type="Texture2D" id=5]
 
 [sub_resource type="SpriteFrames" id=1]
 animations = [ {
@@ -20,13 +20,13 @@ extents = Vector2( 65.9255, 63.336 )
 [sub_resource type="RectangleShape2D" id=3]
 extents = Vector2( 72.2397, 88.8829 )
 
-[node name="Bomb" type="KinematicBody2D" groups=[
+[node name="Bomb" type="CharacterBody2D" groups=[
 "Destroyable",
 ]]
 position = Vector2( 60, 60 )
 script = ExtResource( 1 )
 
-[node name="AnimBomb" type="AnimatedSprite" parent="."]
+[node name="AnimBomb" type="AnimatedSprite2D" parent="."]
 position = Vector2( 1.19162, 14.6969 )
 frames = SubResource( 1 )
 animation = "Bomb"
@@ -63,22 +63,22 @@ visible = false
 
 [node name="East" type="RayCast2D" parent="Raycasts"]
 enabled = true
-cast_to = Vector2( 240, 0 )
+target_position = Vector2( 240, 0 )
 collide_with_areas = true
 
 [node name="South" type="RayCast2D" parent="Raycasts"]
 enabled = true
-cast_to = Vector2( 0, 240 )
+target_position = Vector2( 0, 240 )
 collide_with_areas = true
 
 [node name="North" type="RayCast2D" parent="Raycasts"]
 enabled = true
-cast_to = Vector2( 0, -240 )
+target_position = Vector2( 0, -240 )
 collide_with_areas = true
 
 [node name="West" type="RayCast2D" parent="Raycasts"]
 enabled = true
-cast_to = Vector2( -240, 0 )
+target_position = Vector2( -240, 0 )
 collide_with_areas = true
 
 [node name="Area2D" type="Area2D" parent="."]

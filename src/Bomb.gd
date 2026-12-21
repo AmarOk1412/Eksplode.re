@@ -28,26 +28,26 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-extends KinematicBody2D
+extends CharacterBody2D
 
-onready var boomPacked = preload("res://src/Boom.tscn")
-onready var boomScript = preload("res://src/Boom.gd")
+@onready var boomPacked = preload("res://src/Boom.tscn")
+@onready var boomScript = preload("res://src/Boom.gd")
 
 const prefs = preload("res://src/Utils/constant.gd")
 
 var duration = 3
 var radius = 2
-onready var anim = get_node("AnimBomb")
+@onready var anim = get_node("AnimBomb")
 var exploding = false
-onready var rays = $Raycasts # The rays parent node.
+@onready var rays = $Raycasts # The rays parent node.
 
 var from_player = null
 var moveVector = Vector2()
-var timer = Timer.new()
+@onready var timer := Timer.new()
 
 func _ready():
 	anim.play("Bomb")
-	self.timer.connect("timeout", self, "explode")
+	self.timer.connect("timeout", Callable(self, "explode"))
 	add_child(self.timer)
 	self.timer.start(duration)
 
@@ -73,26 +73,26 @@ func _physics_process(delta):
 	if time_passed < COMPLETION_TIME:
 		time_passed += delta
 		var f = time_passed / COMPLETION_TIME
-		var Y = START.linear_interpolate(MID, f)
-		var Z = MID.linear_interpolate(END, f)
-		self.position = Y.linear_interpolate(Z, f)
+		var Y = START.lerp(MID, f)
+		var Z = MID.lerp(END, f)
+		self.position = Y.lerp(Z, f)
 	elif self.movingVec != Vector2():
 		# Check if we are on a Box, a Player or Bomb
 		var root = get_tree().get_root()
 		var tileMap = root.get_node("Game").get_node("Map")
-		var tilePos = tileMap.world_to_map(self.position)
+		var tilePos = Vector2(tileMap.local_to_map(self.position))
 		for bomb in get_tree().get_nodes_in_group("Bomb"):
-			var bombPos = tileMap.world_to_map(bomb.get_position())
+			var bombPos = Vector2(tileMap.local_to_map(bomb.get_position()))
 			if tilePos == bombPos and bomb.movingVec == Vector2():
 				self.push(self.movingVec)
 				return
 		for player in get_tree().get_nodes_in_group("Player"):
-			var playerPos = tileMap.world_to_map(player.get_position())
+			var playerPos = Vector2(tileMap.local_to_map(player.get_position()))
 			if tilePos == playerPos:
 				self.push(self.movingVec)
 				return
 		for box in get_tree().get_nodes_in_group("Box"):
-			var boxPos = tileMap.world_to_map(box.get_position()) + Vector2(0, -1)
+			var boxPos = Vector2(tileMap.local_to_map(box.get_position())) + Vector2(0, -1)
 			if tilePos == boxPos:
 				self.push(self.movingVec)
 				return
@@ -129,23 +129,22 @@ func _physics_process(delta):
 		var collider = ray.get_collider()
 		if not collider.is_in_group("Player"):
 			colliders.append(collider)
-		ray.add_exception(collider)
+		ray.add_exception_rid(ray.get_collider_rid())
 		ray.force_raycast_update()
 		if collider != self:
 			break
-	var nextTile = tileMap.world_to_map(self.position) + moveVector
+	var nextTile = Vector2(tileMap.local_to_map(self.position)) + moveVector
 	if nextTile.x >= prefs.END_X or nextTile.x < prefs.START_X or nextTile.y >= prefs.END_Y or nextTile.y < prefs.START_Y:
-		 nextTileEmpty = false
+		nextTileEmpty = false
 	for collider in colliders:
-		ray.remove_exception(collider)
 		if collider.is_in_group("Item"): # Just erase that item
 			continue
 		var vectorOffset = Vector2()
 		if collider.is_in_group("Box"):
 			vectorOffset.y = 1
-		if tileMap.world_to_map(collider.position) == nextTile + vectorOffset:
+		if Vector2(tileMap.local_to_map(collider.position)) == nextTile + vectorOffset:
 			nextTileEmpty = false
-	ray.remove_exception(self)
+	ray.clear_exceptions()
 
 	var stopMove = false
 	if not nextTileEmpty:
@@ -174,7 +173,7 @@ func explode():
 	if exploding:
 		return
 	exploding = true
-	if not self.from_player == null:
+	if is_instance_valid(from_player):
 		self.from_player.bombs += 1
 
 	var colliders = [] # The colliding objects go here. This is a temporary array.
@@ -185,7 +184,7 @@ func explode():
 		while ray.is_colliding():
 			var collider = ray.get_collider()
 			colliders.append(collider)
-			ray.add_exception(collider)
+			ray.add_exception_rid(ray.get_collider_rid())
 			ray.force_raycast_update()
 			if collider.is_in_group("Player") or collider.is_in_group("Item"):
 				continue
@@ -204,17 +203,17 @@ func explode():
 	var tileMap = root.get_node("Game").get_node("Map")
 	for collider in final_colliders: # Loop through all the colliders.
 		if collider.is_in_group("Box"):
-			tiles.append(tileMap.world_to_map(collider.position) + Vector2(0, -1))
-		if is_network_master():
+			tiles.append(Vector2(tileMap.local_to_map(collider.position)) + Vector2(0, -1))
+		if is_multiplayer_authority():
 			# Handle explosions server side
 			if collider.is_in_group("Player"):
-				gamestate.master_explode_player(collider.get_network_master())
+				gamestate.master_explode_player(collider.get_multiplayer_authority())
 			elif collider.is_in_group("Box") && collider.is_in_group("Destroyable"):
 				gamestate.master_explode_box(collider.position)
 			elif collider.is_in_group("Item"):
 				gamestate.master_explode_item(collider.position)
 
-	var currentPos = tileMap.world_to_map(self.position)
+	var currentPos = Vector2(tileMap.local_to_map(self.position))
 	for d in range(0, 4):
 		for r in range(0, radius+1):
 			var newPos = currentPos
@@ -232,7 +231,7 @@ func explode():
 			or newPos.y < 2 or newPos.y > 12:
 				break
 			# Instantiate explosion
-			var boom = boomPacked.instance()
+			var boom = boomPacked.instantiate()
 			boom.set_script(boomScript)
 			boom.z_index = 3
 			boom.position = (newPos * prefs.CELL_SIZE) + Vector2(prefs.CELL_SIZE/2, prefs.CELL_SIZE/2)
@@ -243,10 +242,10 @@ func explode():
 
 func setRadius(r):
 	self.radius = r
-	$Raycasts/East.cast_to = Vector2(prefs.CELL_SIZE * radius, 0)
-	$Raycasts/West.cast_to = Vector2(prefs.CELL_SIZE * -radius, 0)
-	$Raycasts/South.cast_to = Vector2(0, prefs.CELL_SIZE * radius)
-	$Raycasts/North.cast_to = Vector2(0, prefs.CELL_SIZE * -radius)
+	$Raycasts/East.target_position = Vector2(prefs.CELL_SIZE * radius, 0)
+	$Raycasts/West.target_position = Vector2(prefs.CELL_SIZE * -radius, 0)
+	$Raycasts/South.target_position = Vector2(0, prefs.CELL_SIZE * radius)
+	$Raycasts/North.target_position = Vector2(0, prefs.CELL_SIZE * -radius)
 
 func _on_Area2D_body_entered(body):
 	if body.is_in_group("Player"):

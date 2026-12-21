@@ -49,8 +49,9 @@ func spawn_player(masterId, data):
 	var playerName = data[2]
 	var player = load("res://src/Player.tscn")
 	var playerScript = load("res://src/Player.gd")
-	var p = player.instance()
-	p.set_network_master(masterId)
+	var p = player.instantiate()
+	p.name = "Player_" + str(masterId)
+	p.set_multiplayer_authority(masterId)
 	p.set_script(playerScript)
 	p.add_to_group("Destroyable")
 	p.add_to_group("Player")
@@ -62,19 +63,19 @@ func spawn_player(masterId, data):
 	$ObjectSort.add_child(p)
 
 func spawn_box(box_data):
-	var box = destructibleBox.instance()
+	var box = destructibleBox.instantiate()
 	box.z_index = 0
 	if box_data[0]:
 		box.add_to_group("Destroyable")
 		box.set_script(boxScript)
 	else:
-		box.get_node("Sprite").set_texture(boxTexture)
+		box.get_node("Sprite2D").set_texture(boxTexture)
 	box.add_to_group("Box")
 	box.position = box_data[1]
 	$ObjectSort.add_child(box)
 
 func spawn_item(position, type):
-	var item = itemPacked.instance()
+	var item = itemPacked.instantiate()
 	item.set_script(itemScript)
 	item.add_to_group("Destroyable")
 	item.set_type(type)
@@ -115,10 +116,10 @@ func _on_LeaveButton_pressed():
 
 func _on_DropButton_pressed():
 	for player in get_tree().get_nodes_in_group("Player"):
-		if get_tree().get_network_unique_id() == player.get_network_master():
+		if multiplayer.get_unique_id() == player.get_multiplayer_authority():
 			player.announce_drop()
 
 func _on_PushButton_pressed():
 	for player in get_tree().get_nodes_in_group("Player"):
-		if get_tree().get_network_unique_id() == player.get_network_master():
+		if multiplayer.get_unique_id() == player.get_multiplayer_authority():
 			player.announce_push()
