@@ -34,10 +34,10 @@ var player_name = ""
 var possibleTypes = ["", "Red_", "Dark_", "Pink_"]
 
 func _ready():
-	gamestate.connect("player_list_changed", self, "refresh_lobby")
-	gamestate.connect("game_error", self, "_on_game_error")
-	gamestate.connect("connection_failed", self, "_on_connection_failed")
-	gamestate.connect("connection_succeeded", self, "_on_connection_success")
+	gamestate.connect("player_list_changed", Callable(self, "refresh_lobby"))
+	gamestate.connect("game_error", Callable(self, "_on_game_error"))
+	gamestate.connect("connection_failed", Callable(self, "_on_connection_failed"))
+	gamestate.connect("connection_succeeded", Callable(self, "_on_connection_success"))
 	# Set the player name according to the system username. Fallback to the path.
 	if OS.has_environment("USERNAME"):
 		self.player_name = OS.get_environment("USERNAME")
@@ -80,7 +80,7 @@ func _on_JoinRoom_pressed():
 	$RoomLobby/Start.hide()
 	var address = $JoinPopup/Room.text.split(":")
 	if len(address) == 2:
-		gamestate.join_game(self.player_name, address[0], address[1])
+		gamestate.join_game(self.player_name, address[0], int(address[1]))
 	else:
 		gamestate.join_game(self.player_name, address[0])
 
@@ -107,9 +107,9 @@ func _input(ev):
 		elif $MainScreen.is_visible_in_tree():
 			_on_Quit_pressed()
 
-	if len(gamestate.players) == 0 or get_tree().get_network_unique_id() == 0:
+	if len(gamestate.players) == 0 or multiplayer.get_unique_id() == 0:
 		return
-	var current_style = gamestate.players[get_tree().get_network_unique_id()][1]
+	var current_style = gamestate.players[multiplayer.get_unique_id()][1]
 	var idx = self.possibleTypes.find(current_style)
 	if Input.is_action_just_pressed("ui_left"):
 		idx = (idx - 1 + len(self.possibleTypes)) % len(self.possibleTypes)
@@ -117,9 +117,11 @@ func _input(ev):
 		idx = (idx + 1 + len(self.possibleTypes)) % len(self.possibleTypes)
 	elif ev is InputEventScreenTouch and ev.pressed:
 		idx = (idx + 1 + len(self.possibleTypes)) % len(self.possibleTypes)
-	rpc("change_character", get_tree().get_network_unique_id(), self.possibleTypes[idx])
+	rpc("change_character", multiplayer.get_unique_id(), self.possibleTypes[idx])
 
-sync func change_character(id, new_character):
+@rpc("any_peer", "call_local", "reliable") func change_character(id, new_character):
+	if multiplayer.get_remote_sender_id() != id or not gamestate.players.has(id) or new_character not in possibleTypes:
+		return
 	gamestate.players[id][1] = new_character
 	refresh_lobby()
 
@@ -170,8 +172,10 @@ func _on_Apply_pressed():
 
 func _on_game_error(errtxt):
 	gamestate.close_current_game()
+	gamestate.reset()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	$ErrorDialog.dialog_text = errtxt
-	$ErrorDialog.popup_centered_minsize()
+	$ErrorDialog.popup_centered_clamped()
 	$RoomLobby.hide()
 	$MainScreen.show()
 
@@ -191,7 +195,8 @@ func show_game():
 func _on_Leave_pressed():
 	$RoomLobby.hide()
 	$MainScreen.show()
-	get_tree().set_network_peer(null)
+	gamestate.reset()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 func _on_LobbySound_finished():
 	if self.is_visible_in_tree():

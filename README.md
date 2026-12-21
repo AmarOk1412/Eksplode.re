@@ -27,7 +27,7 @@ https://en.wiktionary.org/wiki/eksplodere
 
 ### Godot
 
-Just install `Godot` and open `project.godot`. Then, you can do whatever you want.
+Import `project.godot` in Godot 4.8 and run the main scene. To play locally, host a match in one instance and join `127.0.0.1` from another.
 
 ### GNU/Linux
 
